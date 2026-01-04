@@ -1,0 +1,151 @@
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+local ContextActionService = game:GetService("ContextActionService")
+
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+local rootPart = character:WaitForChild("HumanoidRootPart")
+
+-- === SPACE SETTINGS ===
+local SPACE_GRAVITY = 30
+local NORMAL_GRAVITY = 196.2 
+local THRUST_ACCEL = 500
+local VERTICAL_THRUST = 800
+local SPIN_ACCEL = 200        
+local FRICTION = 0.993
+
+local isEnabled = false
+local isRising = false
+local sitAnimTrack = nil
+
+-- Sit Animation
+local sitAnim = Instance.new("Animation")
+sitAnim.AnimationId = "rbxassetid://2506281703"
+
+-- === PHYSICS SETUP ===
+local attachment = Instance.new("Attachment", rootPart)
+local vForce = Instance.new("VectorForce", rootPart)
+vForce.Attachment0 = attachment
+vForce.Force = Vector3.zero
+vForce.Enabled = false
+
+local torque = Instance.new("Torque", rootPart)
+torque.Attachment0 = attachment
+torque.Torque = Vector3.zero
+torque.Enabled = false
+
+-- === CORE LOGIC ===
+
+local function toggleSpaceMode(state)
+    isEnabled = state
+    
+    if isEnabled then
+        Workspace.Gravity = SPACE_GRAVITY
+        vForce.Enabled = true
+        torque.Enabled = true
+        sitAnimTrack = humanoid:LoadAnimation(sitAnim)
+        sitAnimTrack.Priority = Enum.AnimationPriority.Action
+        sitAnimTrack:Play()
+        humanoid.Sit = true
+        humanoid.AutoRotate = false
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
+    else
+        Workspace.Gravity = NORMAL_GRAVITY
+        vForce.Enabled = false
+        torque.Enabled = false
+        humanoid.Sit = false
+        humanoid.AutoRotate = true
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
+        if sitAnimTrack then sitAnimTrack:Stop() end
+    end
+end
+
+-- Update Loop
+RunService.Heartbeat:Connect(function()
+    if isEnabled then
+        humanoid.Sit = true 
+        local moveDir = humanoid.MoveDirection
+        
+        local forceX = moveDir.X * THRUST_ACCEL
+        local forceZ = moveDir.Z * THRUST_ACCEL
+        local forceY = isRising and VERTICAL_THRUST or 0
+        
+        vForce.Force = Vector3.new(forceX, forceY, forceZ)
+        
+        if moveDir.Magnitude > 0 or isRising then
+            torque.Torque = Vector3.new(
+                (moveDir.Z * SPIN_ACCEL) + (isRising and SPIN_ACCEL*0.5 or 0), 
+                moveDir.X * SPIN_ACCEL, 
+                (moveDir.X + moveDir.Z) * SPIN_ACCEL
+            )
+        else
+            vForce.Force = Vector3.zero
+            torque.Torque = Vector3.zero
+        end
+        
+        rootPart.AssemblyLinearVelocity *= FRICTION
+        rootPart.AssemblyAngularVelocity *= FRICTION
+    end
+end)
+
+-- Keyboard Input for "F" (Rising)
+ContextActionService:BindAction("SpaceRise", function(_, inputState)
+    isRising = (inputState == Enum.UserInputState.Begin)
+end, false, Enum.KeyCode.F)
+
+-- === RAYFIELD UI SETUP ===
+
+local Window = Rayfield:CreateWindow({
+    Name = "Zero Gravity Sit",
+    LoadingTitle = "Zero Gravity Sit",
+    LoadingSubtitle = "by Vondent",
+    ConfigurationSaving = { Enabled = false },
+    Theme = "Default", -- We can set this to "Default" and customize below
+})
+
+-- Manual Dark Red Theme Customization
+Rayfield.Theme = {
+    Default = {
+        TextColor = Color3.fromRGB(255, 255, 255),
+        Background = Color3.fromRGB(20, 0, 0),        -- Deep Dark Red/Black
+        AccentColor = Color3.fromRGB(150, 0, 0),      -- Bright Blood Red
+        OutlineColor = Color3.fromRGB(50, 0, 0),      -- Dark Border
+        SectionColor = Color3.fromRGB(80, 0, 0),      -- Dark Red Sections
+        TopBarColor = Color3.fromRGB(40, 0, 0),       -- Top bar color
+    }
+}
+
+local MainTab = Window:CreateTab("Controls", 4483362458) 
+
+MainTab:CreateSection("Main Toggle")
+
+local Toggle = MainTab:CreateToggle({
+    Name = "Enable Script (Press E)",
+    CurrentValue = false,
+    Flag = "SpaceToggle", 
+    Callback = function(Value)
+        toggleSpaceMode(Value)
+    end,
+})
+
+-- Allow the 'E' key to update the UI Toggle
+ContextActionService:BindAction("DeepSpaceToggle", function(_, inputState)
+    if inputState == Enum.UserInputState.Begin then
+        Toggle:Set(not isEnabled)
+    end
+end, false, Enum.KeyCode.E)
+
+MainTab:CreateSection("Controls")
+MainTab:CreateParagraph({Title = "Movement", Content = "WASD"})
+MainTab:CreateParagraph({Title = "Vertical", Content = "Hold F"})
+
+Rayfield:Notify({
+    Title = "Script Loaded",
+    Content = "Press E or use the menu to start drifting!",
+    Duration = 5,
+    Image = 4483362458,
+})
